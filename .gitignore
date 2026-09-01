@@ -1,0 +1,37 @@
+# dependencies
+node_modules/
+.node_modules.lock
+
+# build / deploy output
+.vercel/
+.output/
+dist/
+.tanstack/
+.nitro/
+
+# env & secrets
+.env
+.env.*
+!.env.example
+
+# logs
+*.log
+npm-debug.log*
+/tmp/
+
+# sandbox / local tooling
+.grok/
+.project_id
+screenshots/
+artifacts/
+AGENTS.md
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# generated caches
+*.tsbuildinfo
