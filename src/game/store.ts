@@ -11,6 +11,13 @@ export type HudState = {
   paused: boolean;
   colliding: boolean;
   grounded: boolean;
+  boosting: boolean;
+  vspeed: number;
+  gates: number;
+  lap: number;
+  gateDistance: number;
+  gateBearing: number;
+  gateClimb: number;
   setHud: (patch: Partial<HudState>) => void;
 };
 
@@ -51,5 +58,12 @@ export const useHud = create<HudState>((set) => ({
   paused: false,
   colliding: false,
   grounded: false,
+  boosting: false,
+  vspeed: 0,
+  gates: 0,
+  lap: 1,
+  gateDistance: 0,
+  gateBearing: 0,
+  gateClimb: 0,
   setHud: (patch) => set(patch),
 }));

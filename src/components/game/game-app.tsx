@@ -16,7 +16,7 @@ export function GameApp() {
   return (
     <main className="relative h-dvh w-full overflow-hidden bg-bg text-fg" style={{ touchAction: "none" }}>
       <Canvas
-        dpr={[1, 1.75]}
+        dpr={[1, 1.15]}
         camera={{ fov: 62, near: 0.35, far: 900, position: [140, 70, 140] }}
         gl={rendererGl}
         onCreated={({ gl }) => {

@@ -76,37 +76,41 @@ function heightAt(
   return { h, moisture };
 }
 
+const STOP_COLORS = HEIGHT_STOPS.map((stop) => new THREE.Color(stop.color));
+const DRY_COLOR = new THREE.Color(DRY_GRASS);
+const ROCK_COLOR = new THREE.Color(ROCK);
+
 function colorFor(h: number, slope: number, moisture: number, out: THREE.Color): void {
   const stops = HEIGHT_STOPS;
   if (h <= stops[0].y) {
-    out.set(stops[0].color);
+    out.copy(STOP_COLORS[0]);
     return;
   }
-  let lo = stops[0];
-  let hi = stops[stops.length - 1];
+  let lo = 0;
+  let hi = stops.length - 1;
   for (let i = 0; i < stops.length - 1; i++) {
     if (h >= stops[i].y && h <= stops[i + 1].y) {
-      lo = stops[i];
-      hi = stops[i + 1];
+      lo = i;
+      hi = i + 1;
       break;
     }
     if (h > stops[i].y) {
-      lo = stops[i];
-      hi = stops[i + 1];
+      lo = i;
+      hi = i + 1;
     }
   }
-  const t = hi.y === lo.y ? 0 : (h - lo.y) / (hi.y - lo.y);
-  out.set(lo.color).lerp(new THREE.Color(hi.color), THREE.MathUtils.clamp(t, 0, 1));
+  const span = stops[hi].y - stops[lo].y;
+  const t = span === 0 ? 0 : THREE.MathUtils.clamp((h - stops[lo].y) / span, 0, 1);
+  out.copy(STOP_COLORS[lo]).lerp(STOP_COLORS[hi], t);
 
   if (h > WATER_LEVEL + 1.2 && h < 20 && moisture < 0.38) {
-    out.lerp(new THREE.Color(DRY_GRASS), (0.38 - moisture) * 1.4);
+    out.lerp(DRY_COLOR, (0.38 - moisture) * 1.4);
   }
   if (slope > 0.42 && h > WATER_LEVEL + 0.8) {
     const k = THREE.MathUtils.clamp((slope - 0.42) / 0.7, 0, 0.85);
-    out.lerp(new THREE.Color(ROCK), k);
+    out.lerp(ROCK_COLOR, k);
   }
-  const shade = 0.92 + moisture * 0.1;
-  out.multiplyScalar(shade);
+  out.multiplyScalar(0.92 + moisture * 0.1);
 }
 
 let cached: TerrainData | null = null;
@@ -266,4 +270,26 @@ export function scatterDecor(): { trees: DecorPoint[]; rocks: DecorPoint[] } {
   }
 
   return { trees, rocks };
+}
+
+export function scatterGrass(): DecorPoint[] {
+  const terrain = getTerrain();
+  const rng = rngFromString(`${SEED}:grass`);
+  const grass: DecorPoint[] = [];
+  const half = WORLD_SIZE / 2 - 16;
+  for (let i = 0; i < 1800 && grass.length < 560; i++) {
+    const x = (rng() * 2 - 1) * half;
+    const z = (rng() * 2 - 1) * half;
+    const y = terrain.sampleHeight(x, z);
+    const sl = terrain.sampleSlope(x, z);
+    if (y < WATER_LEVEL + 1.6 || y > 30 || sl > 0.46) continue;
+    grass.push({
+      x,
+      y,
+      z,
+      s: 0.7 + rng() * 1.15,
+      r: rng() * Math.PI * 2,
+    });
+  }
+  return grass;
 }

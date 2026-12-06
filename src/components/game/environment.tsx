@@ -1,198 +1,149 @@
-import { useMemo, useRef } from "react";
-import { useFrame, useThree } from "@react-three/fiber";
+import { useEffect, useMemo, useRef } from "react";
+import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { DAY, NIGHT } from "@/game/palette";
+import { createFlockMesh, stepFlock } from "@/game/birds";
+import { DAY, SKY } from "@/game/palette";
 import { rngFromString } from "@/game/rng";
-import { sim } from "@/game/sim";
+import { createSeaMaterial, createSkyMaterial, withFlap } from "@/game/shade";
 import { WATER_LEVEL, WORLD_SIZE } from "@/game/terrain";
+import { bindings, U } from "@/game/world";
+
+const SUN = U.uSunDir.value;
 
 export function Environment() {
-  const { scene } = useThree();
   const hemi = useRef<THREE.HemisphereLight>(null);
   const sun = useRef<THREE.DirectionalLight>(null);
-  const water = useRef<THREE.MeshStandardMaterial>(null);
-  const sunMesh = useRef<THREE.Mesh>(null);
-  const stars = useRef<THREE.Points>(null);
-  const pal = useMemo(
-    () => ({
-      bg: new THREE.Color(DAY.background),
-      fog: new THREE.Color(DAY.fog),
-      sky: new THREE.Color(DAY.hemiSky),
-      ground: new THREE.Color(DAY.hemiGround),
-      sun: new THREE.Color(DAY.sun),
-      water: new THREE.Color(DAY.water),
-    }),
-    [],
-  );
-  const target = useMemo(
-    () => ({
-      bg: new THREE.Color(),
-      fog: new THREE.Color(),
-      sky: new THREE.Color(),
-      ground: new THREE.Color(),
-      sun: new THREE.Color(),
-      water: new THREE.Color(),
-    }),
-    [],
-  );
+  const sky = useRef<THREE.Mesh>(null);
+  const cloudGroup = useRef<THREE.Group>(null);
 
-  const starGeo = useMemo(() => {
-    const rng = rngFromString("facet-ridge-01:stars");
-    const n = 700;
-    const arr = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      const y = rng() * 0.55 + 0.2;
-      const theta = rng() * Math.PI * 2;
-      const r = Math.sqrt(Math.max(0, 1 - y * y));
-      arr[i * 3] = Math.cos(theta) * r * 380;
-      arr[i * 3 + 1] = y * 220 + 20;
-      arr[i * 3 + 2] = Math.sin(theta) * r * 380;
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(arr, 3));
-    return g;
-  }, []);
-
-  const starMat = useMemo(
+  const skyGeo = useMemo(() => new THREE.SphereGeometry(480, 32, 20), []);
+  const skyMat = useMemo(() => createSkyMaterial(), []);
+  const seaMat = useMemo(() => createSeaMaterial(), []);
+  const cloudMat = useMemo(
     () =>
-      new THREE.PointsMaterial({
-        color: "#e8eef4",
-        size: 1.15,
-        sizeAttenuation: true,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
+      new THREE.MeshLambertMaterial({
+        color: SKY.dayCloud,
+        emissive: SKY.dayCloud,
+        emissiveIntensity: 0.62,
+        flatShading: true,
       }),
     [],
   );
+  const birdMat = useMemo(
+    () =>
+      withFlap(
+        new THREE.MeshBasicMaterial({
+          color: SKY.dayBird,
+          side: THREE.DoubleSide,
+        }),
+      ),
+    [],
+  );
+  const clouds = useMemo(() => buildClouds(cloudMat), [cloudMat]);
+  const birds = useMemo(() => createFlockMesh(birdMat), [birdMat]);
+
+  useEffect(() => {
+    return () => {
+      skyGeo.dispose();
+      skyMat.dispose();
+      seaMat.dispose();
+      cloudMat.dispose();
+      birdMat.dispose();
+      clouds.geometry.dispose();
+      clouds.dispose();
+      birds.geometry.dispose();
+      birds.dispose();
+    };
+  }, [skyGeo, skyMat, seaMat, cloudMat, birdMat, clouds, birds]);
 
   useFrame((_, delta) => {
-    const src = sim.night ? NIGHT : DAY;
-    target.bg.set(src.background);
-    target.fog.set(src.fog);
-    target.sky.set(src.hemiSky);
-    target.ground.set(src.hemiGround);
-    target.sun.set(src.sun);
-    target.water.set(src.water);
-    const k = 1 - Math.exp(-2.1 * delta);
-    pal.bg.lerp(target.bg, k);
-    pal.fog.lerp(target.fog, k);
-    pal.sky.lerp(target.sky, k);
-    pal.ground.lerp(target.ground, k);
-    pal.sun.lerp(target.sun, k);
-    pal.water.lerp(target.water, k);
-
-    scene.background = pal.bg;
-    const fog = scene.fog;
-    if (fog instanceof THREE.Fog) {
-      fog.color.copy(pal.fog);
-      fog.near = THREE.MathUtils.damp(fog.near, src.fogNear, 2.1, delta);
-      fog.far = THREE.MathUtils.damp(fog.far, src.fogFar, 2.1, delta);
-    }
-    if (hemi.current) {
-      hemi.current.color.copy(pal.sky);
-      hemi.current.groundColor.copy(pal.ground);
-      hemi.current.intensity = THREE.MathUtils.damp(
-        hemi.current.intensity,
-        src.hemiIntensity,
-        2.1,
-        delta,
-      );
-    }
-    if (sun.current) {
-      sun.current.color.copy(pal.sun);
-      sun.current.intensity = THREE.MathUtils.damp(
-        sun.current.intensity,
-        src.sunIntensity,
-        2.1,
-        delta,
-      );
-    }
-    if (water.current) {
-      water.current.color.copy(pal.water);
-      water.current.opacity = THREE.MathUtils.damp(
-        water.current.opacity,
-        src.waterOpacity,
-        2.1,
-        delta,
-      );
-    }
-    if (starMat) {
-      starMat.opacity = THREE.MathUtils.damp(starMat.opacity, sim.night ? 0.9 : 0, 2.4, delta);
-      starMat.visible = starMat.opacity > 0.02;
-    }
-    if (sunMesh.current) {
-      const mat = sunMesh.current.material as THREE.MeshBasicMaterial;
-      mat.color.copy(pal.sun);
-    }
+    if (!bindings.hemi && hemi.current) bindings.hemi = hemi.current;
+    if (!bindings.sun && sun.current) bindings.sun = sun.current;
+    if (!bindings.sky && sky.current) bindings.sky = sky.current;
+    bindings.cloudMat = cloudMat;
+    bindings.birdMat = birdMat;
+    const motion = U.uMotion.value;
+    if (motion > 0 && cloudGroup.current) cloudGroup.current.rotation.y += delta * 0.012;
+    if (motion > 0) stepFlock(birds, U.uTime.value, motion);
   });
 
   return (
     <>
       <hemisphereLight ref={hemi} args={[DAY.hemiSky, DAY.hemiGround, DAY.hemiIntensity]} />
-      <directionalLight ref={sun} position={[48, 72, 28]} intensity={DAY.sunIntensity} color={DAY.sun} />
-      <mesh ref={sunMesh} position={[140, 110, 80]}>
-        <sphereGeometry args={[7.5, 12, 12]} />
-        <meshBasicMaterial color={DAY.sun} />
+      <directionalLight
+        ref={sun}
+        position={[SUN.x * 220, SUN.y * 220, SUN.z * 220]}
+        intensity={1.55}
+        color={DAY.sun}
+      />
+      <mesh ref={sky} geometry={skyGeo} material={skyMat} frustumCulled={false} renderOrder={-1} />
+      <mesh
+        rotation={[-Math.PI / 2, 0, 0]}
+        position={[0, WATER_LEVEL, 0]}
+        material={seaMat}
+        frustumCulled={false}
+      >
+        <planeGeometry args={[WORLD_SIZE * 1.7, WORLD_SIZE * 1.7, 48, 48]} />
       </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, WATER_LEVEL, 0]}>
-        <planeGeometry args={[WORLD_SIZE * 1.7, WORLD_SIZE * 1.7, 1, 1]} />
-        <meshStandardMaterial
-          ref={water}
-          color={DAY.water}
-          roughness={0.28}
-          metalness={0.08}
-          transparent
-          opacity={DAY.waterOpacity}
-          flatShading
-        />
-      </mesh>
-      <points ref={stars} geometry={starGeo} material={starMat} />
-      <Clouds />
+      <group ref={cloudGroup}>
+        <primitive object={clouds} />
+      </group>
+      <primitive object={birds} />
     </>
   );
 }
 
-function Clouds() {
-  const group = useRef<THREE.Group>(null);
-  const meshes = useMemo(() => {
-    const rng = rngFromString("facet-ridge-01:clouds");
-    const items: Array<{ pos: THREE.Vector3; s: number }> = [];
-    for (let i = 0; i < 14; i++) {
-      const a = rng() * Math.PI * 2;
-      const r = 40 + rng() * 160;
-      items.push({
-        pos: new THREE.Vector3(Math.cos(a) * r, 38 + rng() * 18, Math.sin(a) * r),
-        s: 6 + rng() * 10,
-      });
-    }
-    return items;
-  }, []);
-  const mat = useMemo(
-    () => new THREE.MeshLambertMaterial({ color: "#eef4f8", flatShading: true }),
-    [],
-  );
-
-  useFrame((_, delta) => {
-    if (group.current) group.current.rotation.y += delta * 0.012;
-    mat.color.set(sim.night ? "#9aa6b4" : "#eef4f8");
+function cloudGeometry(): THREE.BufferGeometry {
+  const parts = [
+    new THREE.IcosahedronGeometry(1, 0),
+    new THREE.IcosahedronGeometry(0.62, 0),
+    new THREE.IcosahedronGeometry(0.55, 0),
+  ];
+  parts[1].translate(0.55, -0.1, 0.1);
+  parts[2].translate(-0.5, -0.12, -0.15);
+  const opened = parts.map((geo) => {
+    const flat = geo.toNonIndexed();
+    flat.computeVertexNormals();
+    geo.dispose();
+    return flat;
   });
+  let count = 0;
+  for (const geo of opened) count += geo.getAttribute("position").count;
+  const pos = new Float32Array(count * 3);
+  const nor = new Float32Array(count * 3);
+  let offset = 0;
+  for (const geo of opened) {
+    const p = geo.getAttribute("position").array as Float32Array;
+    const n = geo.getAttribute("normal").array as Float32Array;
+    pos.set(p, offset);
+    nor.set(n, offset);
+    offset += p.length;
+    geo.dispose();
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  merged.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+  return merged;
+}
 
-  return (
-    <group ref={group}>
-      {meshes.map((c, i) => (
-        <group key={i} position={c.pos}>
-          <mesh material={mat} position={[0, 0, 0]}>
-            <icosahedronGeometry args={[c.s, 0]} />
-          </mesh>
-          <mesh material={mat} position={[c.s * 0.55, -c.s * 0.1, c.s * 0.1]}>
-            <icosahedronGeometry args={[c.s * 0.62, 0]} />
-          </mesh>
-          <mesh material={mat} position={[-c.s * 0.5, -c.s * 0.12, -c.s * 0.15]}>
-            <icosahedronGeometry args={[c.s * 0.55, 0]} />
-          </mesh>
-        </group>
-      ))}
-    </group>
-  );
+function buildClouds(material: THREE.Material): THREE.InstancedMesh {
+  const rng = rngFromString("facet-ridge-01:clouds");
+  const count = 16;
+  const mesh = new THREE.InstancedMesh(cloudGeometry(), material, count);
+  mesh.frustumCulled = false;
+  const m = new THREE.Matrix4();
+  const p = new THREE.Vector3();
+  const q = new THREE.Quaternion();
+  const s = new THREE.Vector3();
+  for (let i = 0; i < count; i++) {
+    const a = rng() * Math.PI * 2;
+    const r = 36 + rng() * 175;
+    p.set(Math.cos(a) * r, 112 + rng() * 32, Math.sin(a) * r);
+    const size = 8 + rng() * 10;
+    s.set(size * 1.8, size * 0.36, size * 0.75);
+    m.compose(p, q, s);
+    mesh.setMatrixAt(i, m);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  return mesh;
 }

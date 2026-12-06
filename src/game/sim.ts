@@ -46,6 +46,7 @@ export const sim = {
   wireframe: false,
   colliding: false,
   grounded: false,
+  boosting: false,
   ready: false,
 };
 
@@ -66,6 +67,7 @@ export function resetSim(): void {
   sim.wireframe = hud.wireframe;
   sim.colliding = false;
   sim.grounded = false;
+  sim.boosting = false;
   sim.ready = true;
 }
 
@@ -101,11 +103,13 @@ export function stepSim(dt: number): void {
   }
 
   if (!sim.playing || sim.paused) {
+    sim.boosting = false;
     sim.speed = sim.vel.length();
     return;
   }
 
   const a = input.actions();
+  sim.boosting = a.boost && a.throttle > 0.2;
   sim.yaw += a.steer * YAW_RATE * dt;
   sim.yaw -= a.lookX * LOOK_X;
   sim.pitch -= a.lookY * LOOK_Y;
@@ -176,6 +180,11 @@ export function startFlight(): void {
 export function resumeFlight(): void {
   sim.paused = false;
   useHud.getState().setHud({ paused: false });
+}
+
+export function pauseFlight(): void {
+  sim.paused = true;
+  useHud.getState().setHud({ paused: true });
 }
 
 export function toggleNight(value?: boolean): void {

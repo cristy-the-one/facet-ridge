@@ -33,10 +33,29 @@ export const HEIGHT_STOPS: Array<{ y: number; color: string }> = [
   { y: 6.5, color: "#8fb05e" },
   { y: 14, color: "#5d8a46" },
   { y: 22, color: "#3e6b40" },
-  { y: 32, color: "#7a7368" },
-  { y: 42, color: "#9c9790" },
-  { y: 52, color: "#e6eef4" },
+  { y: 36, color: "#5c7951" },
+  { y: 49, color: "#7a8074" },
+  { y: 61, color: "#a4aaa1" },
+  { y: 72, color: "#e6eef4" },
 ];
 
 export const ROCK = "#6e6860";
 export const DRY_GRASS = "#b7a66a";
+
+/** Sky and sea stops. Horizon matches the scene fog so the mesh dissolves into the dome. */
+export const SKY = {
+  dayZenith: "#578f9f",
+  dayHorizon: "#f2c99e",
+  nightZenith: "#070b14",
+  nightHorizon: "#1c2840",
+  dayDeep: "#0a3841",
+  dayShallow: "#57b4ad",
+  dayFoam: "#e9f4f6",
+  nightDeep: "#07161c",
+  nightShallow: "#1a4550",
+  nightFoam: "#9aafb8",
+  dayCloud: "#f4f7f8",
+  nightCloud: "#8e9aaa",
+  dayBird: "#1c2824",
+  nightBird: "#d5dde6",
+};

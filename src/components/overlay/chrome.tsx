@@ -1,9 +1,20 @@
-import { Box, Compass, Moon, Mountain, Sun } from "lucide-react";
+import {
+  ArrowUp,
+  ArrowUpRight,
+  Box,
+  Compass,
+  Moon,
+  Mountain,
+  Pause,
+  Sun,
+  Wind,
+} from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { bindAttitude } from "@/game/attitude";
 import { unlockAudio } from "@/game/audio";
 import { input } from "@/game/input";
-import { resumeFlight, startFlight, toggleNight, toggleWireframe } from "@/game/sim";
+import { pauseFlight, resumeFlight, startFlight, toggleNight, toggleWireframe } from "@/game/sim";
 import { useHud } from "@/game/store";
 import { cn } from "@/lib/utils";
 
@@ -17,63 +28,70 @@ export function StartScreen() {
   };
 
   return (
-    <div className="absolute inset-0 z-20 flex">
-      <button
-        type="button"
-        className="absolute inset-0 cursor-pointer bg-transparent"
-        aria-label="Start flight"
-        onClick={begin}
-      />
-      <aside className="relative z-10 flex w-full flex-col justify-end bg-gradient-to-t from-bg via-bg/92 to-transparent p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] md:w-[min(28rem,40vw)] md:justify-center md:border-r md:border-border md:bg-bg md:bg-none md:p-10">
-        <p className="mb-3 text-xs font-medium tracking-[0.22em] text-moss uppercase">
-          Low-poly overflight
+    <div className="launch-screen absolute inset-0 z-20 flex flex-col justify-between">
+      <header className="launch-header">
+        <a href="/" className="wordmark">
+          <Mountain size={21} strokeWidth={1.4} /> FACET / RIDGE
+        </a>
+        <span className="live-label">
+          <i /> LIVE PROCEDURAL WORLD
+        </span>
+        <span className="edition-label">EXPLORATION SERIES — 001</span>
+      </header>
+      <div className="launch-copy">
+        <p className="eyebrow">
+          <span /> A LITTLE CLOSER TO THE IMPOSSIBLE
         </p>
-        <h1 className="font-display text-5xl leading-[0.9] font-bold tracking-tight text-balance text-fg md:text-6xl">
-          Facet Ridge
+        <h1>
+          Leave the
+          <br />
+          <em>ordinary.</em>
         </h1>
-        <p className="mt-4 max-w-sm text-pretty text-sm leading-relaxed text-muted">
-          Scout a generated island from a light glider. Height paints the mesh —
-          water, meadow, stone, snow. Stay off the ground.
+        <p className="launch-description">
+          An island without roads. A sky without limits.
+          <br />
+          Just you, the wind, and a different kind of freedom.
         </p>
-
-        <Button
-          size="lg"
-          className="mt-6 h-12 w-full rounded-lg md:w-auto"
-          onClick={(e) => {
-            e.stopPropagation();
-            begin();
-          }}
-        >
-          Start flight
-        </Button>
-
-        <ul className="mt-8 hidden space-y-2 text-sm text-muted md:block">
-          <ControlRow keys={["Mouse"]} label="Look" />
-          <ControlRow keys={["W", "S"]} label="Thrust / brake" />
-          <ControlRow keys={["A", "D"]} label="Turn left / right" />
-          <ControlRow keys={["Space", "C"]} label="Climb / descend" />
-          <ControlRow keys={["Shift"]} label="Boost" />
-          <ControlRow keys={["F"]} label="Wireframe" />
-          <ControlRow keys={["N"]} label="Day / night" />
-        </ul>
-        <p className="mt-6 hidden text-xs text-subtle md:block">
-          Click the view to capture the mouse. Esc pauses.
+        <button type="button" className="launch-button" onClick={begin}>
+          <span>Take flight</span>
+          <ArrowUpRight size={22} />
+        </button>
+        <p className="launch-note">NO DOWNLOAD. JUST A DEEP BREATH.</p>
+      </div>
+      <div className="world-caption">
+        <span className="caption-line" />
+        <p>
+          THE EMERALD ARCHIPELAGO<small>Golden hour · Uncharted airspace</small>
         </p>
-      </aside>
+        <span className="caption-index">01 / ∞</span>
+      </div>
+      <footer className="launch-footer">
+        <div className="footer-intro">
+          <Wind size={19} />
+          <span>BUILT FOR THE FEELING OF FLIGHT</span>
+        </div>
+        <div className="launch-controls">
+          <span>
+            <kbd>W</kbd>
+            <kbd>S</kbd> Thrust
+          </span>
+          <span>
+            <kbd>A</kbd>
+            <kbd>D</kbd> Bank
+          </span>
+          <span>
+            <kbd>Space</kbd> Climb
+          </span>
+          <span>
+            <kbd>Shift</kbd> Boost
+          </span>
+          <span>
+            <kbd>N</kbd> Nightfall
+          </span>
+        </div>
+        <span className="footer-coordinate">46° 51′ N &nbsp; / &nbsp; 09° 32′ E</span>
+      </footer>
     </div>
-  );
-}
-
-function ControlRow({ keys, label }: { keys: string[]; label: string }) {
-  return (
-    <li className="flex items-center justify-between gap-4">
-      <span>{label}</span>
-      <span className="flex gap-1">
-        {keys.map((k) => (
-          <kbd key={k}>{k}</kbd>
-        ))}
-      </span>
-    </li>
   );
 }
 
@@ -87,20 +105,45 @@ export function Hud() {
   const night = useHud((s) => s.night);
   const wireframe = useHud((s) => s.wireframe);
   const colliding = useHud((s) => s.colliding);
-  const grounded = useHud((s) => s.grounded);
+  const boosting = useHud((s) => s.boosting);
+  const vspeed = useHud((s) => s.vspeed);
+  const gates = useHud((s) => s.gates);
+  const lap = useHud((s) => s.lap);
+  const gateDistance = useHud((s) => s.gateDistance);
+  const gateBearing = useHud((s) => s.gateBearing);
+  const gateClimb = useHud((s) => s.gateClimb);
 
   if (!playing) return null;
 
   const low = agl < 6;
+  const status = colliding ? "Terrain contact" : low ? "Low altitude" : boosting ? "Boost" : null;
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-20 p-3 md:p-5">
+    <div
+      className={cn(
+        "flight-hud pointer-events-none absolute inset-0 z-20 p-3 md:p-5",
+        boosting && "is-boosting",
+      )}
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="pointer-events-auto rounded-lg border border-border bg-bg/80 px-3 py-2">
-          <p className="font-display text-sm font-semibold tracking-tight text-fg">Facet Ridge</p>
-          <p className="text-xs tracking-[0.18em] text-muted uppercase">Survey flight</p>
+          <p className="font-display text-sm font-semibold tracking-tight text-fg">FACET / RIDGE</p>
+          <p className="text-xs tracking-[0.18em] text-muted uppercase">Beyond the ordinary</p>
         </div>
         <div className="pointer-events-auto flex gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="h-11 sm:h-9"
+            aria-label="Pause flight"
+            onClick={() => {
+              document.exitPointerLock?.();
+              pauseFlight();
+            }}
+          >
+            <Pause />
+          </Button>
           <Button
             type="button"
             variant="secondary"
@@ -151,26 +194,56 @@ export function Hud() {
         <span className="absolute top-1/2 left-0 h-px w-3 bg-current" />
         <span className="absolute top-0 left-1/2 h-3 w-px bg-current" />
       </div>
+      <Attitude />
+      {(gates > 0 || lap > 1) && (
+        <div key={`${lap}-${gates}`} className="gate-notice" role="status">
+          {gates === 0 ? "CIRCUIT COMPLETE" : "GATE CLEARED"}
+          <span>{gates === 0 ? "Beautifully flown. Go again." : "Keep chasing the horizon."}</span>
+        </div>
+      )}
+      <div className="course-readout">
+        <span className="eyebrow">THE RIDGELINE RUN · LAP {lap}</span>
+        <div>
+          <strong>{String(gates).padStart(2, "0")}</strong>
+          <span> / 08 GATES</span>
+        </div>
+        <p>
+          {Math.abs(gateClimb) > 5
+            ? gateClimb > 0
+              ? "Climb toward the ring"
+              : "Descend toward the ring"
+            : "Follow the gold rings"}{" "}
+          <span className="gate-direction">
+            <ArrowUp size={12} style={{ transform: `rotate(${gateBearing}deg)` }} />{" "}
+            {gateDistance.toFixed(0)} m
+          </span>
+        </p>
+        <div className="course-progress">
+          <span style={{ width: `${(gates / 8) * 100}%` }} />
+        </div>
+      </div>
+      <div className="boost-vignette" aria-hidden />
 
       <div className="absolute top-20 left-3 flex items-end justify-between gap-3 md:top-auto md:right-5 md:bottom-5 md:left-5">
         <div className="pointer-events-auto w-max rounded-lg border border-border bg-bg/85 px-3 py-2 md:px-4 md:py-3">
-          <dl className="grid grid-cols-3 gap-4 font-mono text-sm tabular-nums md:gap-6">
+          <dl className="grid grid-cols-4 gap-3 font-mono text-sm tabular-nums md:gap-5">
             <Stat
               icon={<Mountain className="size-3.5" />}
               label="ALT"
               value={altitude.toFixed(1)}
             />
             <Stat label="AGL" value={agl.toFixed(1)} warn={low} />
-            <Stat label="SPD" value={speed.toFixed(1)} />
+            <Stat label="SPD" value={speed.toFixed(1)} hot={boosting} />
+            <Stat label="VS" value={`${vspeed >= 0 ? "+" : ""}${vspeed.toFixed(1)}`} />
           </dl>
-          {(low || colliding || grounded) && (
+          {status && (
             <p
               className={cn(
                 "mt-2 text-xs font-medium tracking-[0.16em] uppercase",
-                colliding ? "text-danger" : "text-warn",
+                colliding ? "text-danger" : low ? "text-warn" : "text-moss",
               )}
             >
-              {colliding ? "Terrain contact" : "Low altitude"}
+              {status}
             </p>
           )}
         </div>
@@ -184,15 +257,34 @@ export function Hud() {
   );
 }
 
+function Attitude() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    bindAttitude(ref.current);
+    return () => bindAttitude(null);
+  }, []);
+  return (
+    <div className="pointer-events-none absolute top-1/2 left-1/2 mt-5 -translate-x-1/2 text-fg/80">
+      <div ref={ref} className="flex items-center gap-1.5">
+        <span className="h-px w-6 bg-current" />
+        <span className="size-1 rounded-full bg-current" />
+        <span className="h-px w-6 bg-current" />
+      </div>
+    </div>
+  );
+}
+
 function Stat({
   label,
   value,
   warn,
+  hot,
   icon,
 }: {
   label: string;
   value: string;
   warn?: boolean;
+  hot?: boolean;
   icon?: ReactNode;
 }) {
   return (
@@ -201,7 +293,15 @@ function Stat({
         {icon}
         {label}
       </dt>
-      <dd className={cn("mt-0.5 text-base text-fg md:text-lg", warn && "text-warn")}>{value}</dd>
+      <dd
+        className={cn(
+          "mt-0.5 text-base text-fg md:text-lg",
+          warn && "text-warn",
+          hot && "text-moss",
+        )}
+      >
+        {value}
+      </dd>
     </div>
   );
 }
@@ -250,7 +350,7 @@ export function TouchControls() {
   if (!playing || paused || !touch) return null;
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-30 md:hidden">
+    <div className="pointer-events-none absolute inset-0 z-30">
       <Stick
         className="pointer-events-auto absolute bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-4"
         onChange={(x, y) => {
@@ -262,10 +362,30 @@ export function TouchControls() {
         <Button
           type="button"
           variant="secondary"
+          className="size-12 rounded-full text-[10px]"
+          aria-label="Boost"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            input.touchBoost = true;
+          }}
+          onPointerUp={() => {
+            input.touchBoost = false;
+          }}
+          onPointerCancel={() => {
+            input.touchBoost = false;
+          }}
+        >
+          Boost
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
           className="size-12 rounded-full"
           aria-label="Climb"
           onPointerDown={(e) => {
             e.preventDefault();
+            e.currentTarget.setPointerCapture(e.pointerId);
             input.touchClimb = 1;
           }}
           onPointerUp={() => {
@@ -284,6 +404,7 @@ export function TouchControls() {
           aria-label="Descend"
           onPointerDown={(e) => {
             e.preventDefault();
+            e.currentTarget.setPointerCapture(e.pointerId);
             input.touchClimb = -1;
           }}
           onPointerUp={() => {

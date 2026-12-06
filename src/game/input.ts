@@ -30,6 +30,15 @@ export type FlightActions = {
   lookY: number;
 };
 
+const _actions: FlightActions = {
+  throttle: 0,
+  steer: 0,
+  climb: 0,
+  boost: false,
+  lookX: 0,
+  lookY: 0,
+};
+
 class Input {
   keys = new Set<string>();
   injected: string[] | null = null;
@@ -40,8 +49,10 @@ class Input {
   touchThrottle = 0;
   touchSteer = 0;
   touchClimb = 0;
+  touchBoost = false;
   readonly justPressed = new Set<string>();
   private readonly prev = new Set<string>();
+  private readonly scratch = new Set<string>();
 
   isDown(code: string): boolean {
     if (this.injected) return this.injected.includes(code);
@@ -71,8 +82,13 @@ class Input {
 
   tickEdges(): void {
     this.justPressed.clear();
-    const active = this.injected ?? [...this.keys];
-    const curr = new Set(active);
+    const curr = this.scratch;
+    curr.clear();
+    if (this.injected) {
+      for (let i = 0; i < this.injected.length; i++) curr.add(this.injected[i]);
+    } else {
+      for (const code of this.keys) curr.add(code);
+    }
     for (const code of curr) {
       if (!this.prev.has(code)) this.justPressed.add(code);
     }
@@ -104,17 +120,14 @@ class Input {
       climb -= 1;
     }
 
-    const boost = this.isDown("ShiftLeft") || this.isDown("ShiftRight");
     const look = this.consumeLook();
-
-    return {
-      throttle: clamp(throttle, -1, 1),
-      steer: clamp(steer, -1, 1),
-      climb: clamp(climb, -1, 1),
-      boost,
-      lookX: look.x,
-      lookY: look.y,
-    };
+    _actions.throttle = clamp(throttle, -1, 1);
+    _actions.steer = clamp(steer, -1, 1);
+    _actions.climb = clamp(climb, -1, 1);
+    _actions.boost = this.touchBoost || this.isDown("ShiftLeft") || this.isDown("ShiftRight");
+    _actions.lookX = look.x;
+    _actions.lookY = look.y;
+    return _actions;
   }
 }
 
@@ -135,6 +148,10 @@ export function mountInput(canvas: HTMLElement): () => void {
   };
   const clear = () => {
     input.keys.clear();
+    input.touchSteer = 0;
+    input.touchThrottle = 0;
+    input.touchClimb = 0;
+    input.touchBoost = false;
     input.endDrag();
   };
   const onMouseMove = (e: MouseEvent) => {
@@ -155,13 +172,14 @@ export function mountInput(canvas: HTMLElement): () => void {
     }
   };
   const onLostLock = () => input.endDrag();
+  const onVisibilityChange = () => {
+    if (document.hidden) clear();
+  };
 
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("keyup", onKeyUp);
   window.addEventListener("blur", clear);
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) clear();
-  });
+  document.addEventListener("visibilitychange", onVisibilityChange);
   document.addEventListener("mousemove", onMouseMove);
   canvas.addEventListener("pointerdown", onPointerDown);
   canvas.addEventListener("pointerup", onPointerUp);
@@ -172,6 +190,7 @@ export function mountInput(canvas: HTMLElement): () => void {
     window.removeEventListener("keydown", onKeyDown);
     window.removeEventListener("keyup", onKeyUp);
     window.removeEventListener("blur", clear);
+    document.removeEventListener("visibilitychange", onVisibilityChange);
     document.removeEventListener("mousemove", onMouseMove);
     canvas.removeEventListener("pointerdown", onPointerDown);
     canvas.removeEventListener("pointerup", onPointerUp);

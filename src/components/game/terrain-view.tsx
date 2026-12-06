@@ -1,21 +1,16 @@
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
-import { sim } from "@/game/sim";
-import { getTerrain, scatterDecor } from "@/game/terrain";
-import { useFrame } from "@react-three/fiber";
-import { useHud } from "@/game/store";
+import { createTerrainMaterial, withSway } from "@/game/shade";
+import { getTerrain, scatterDecor, scatterGrass } from "@/game/terrain";
+import { registerWire } from "@/game/world";
 
 export function TerrainView() {
   const terrain = useMemo(() => getTerrain(), []);
-  const mat = useMemo(
-    () =>
-      new THREE.MeshLambertMaterial({
-        vertexColors: true,
-        flatShading: true,
-        wireframe: false,
-      }),
-    [],
-  );
+  const mat = useMemo(() => {
+    const material = createTerrainMaterial();
+    registerWire(material);
+    return material;
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -23,19 +18,12 @@ export function TerrainView() {
     };
   }, [mat]);
 
-  useFrame(() => {
-    mat.wireframe = sim.wireframe;
-    mat.emissive.set(sim.night && sim.wireframe ? "#15241e" : "#000000");
-  });
-
-  return (
-    <mesh geometry={terrain.geometry} material={mat} frustumCulled={false} />
-  );
+  return <mesh geometry={terrain.geometry} material={mat} frustumCulled={false} />;
 }
 
 export function Decor() {
   const { trees, rocks } = useMemo(() => scatterDecor(), []);
-  const wireframe = useHud((s) => s.wireframe);
+  const grass = useMemo(() => scatterGrass(), []);
 
   const treeGeo = useMemo(() => {
     const crown = new THREE.ConeGeometry(0.85, 2.1, 5);
@@ -66,83 +54,126 @@ export function Decor() {
     return merged;
   }, []);
 
-  const rockGeo = useMemo(() => {
-    const g = new THREE.DodecahedronGeometry(0.7, 0);
-    g.computeVertexNormals();
-    return g;
+  const rockGeo = useMemo(() => new THREE.DodecahedronGeometry(0.7, 0), []);
+  const grassGeo = useMemo(() => {
+    const geo = new THREE.ConeGeometry(0.38, 1.2, 4);
+    geo.translate(0, 0.6, 0);
+    return geo;
   }, []);
 
-  const treeMat = useMemo(
-    () => new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
-    [],
-  );
-  const rockMat = useMemo(
-    () => new THREE.MeshLambertMaterial({ color: "#6e6860", flatShading: true }),
-    [],
-  );
+  const treeMat = useMemo(() => {
+    const mat = withSway(
+      new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
+      0.045,
+    );
+    registerWire(mat);
+    return mat;
+  }, []);
+  const rockMat = useMemo(() => {
+    const mat = new THREE.MeshLambertMaterial({ color: "#6e6860", flatShading: true });
+    registerWire(mat);
+    return mat;
+  }, []);
+  const grassMat = useMemo(() => {
+    const mat = withSway(
+      new THREE.MeshLambertMaterial({ color: "#ffffff", flatShading: true }),
+      0.28,
+    );
+    registerWire(mat);
+    return mat;
+  }, []);
 
-  const treeMesh = useMemo(() => {
-    const mesh = new THREE.InstancedMesh(treeGeo, treeMat, trees.length);
-    const m = new THREE.Matrix4();
-    const p = new THREE.Vector3();
-    const q = new THREE.Quaternion();
-    const s = new THREE.Vector3();
-    const up = new THREE.Euler();
-    trees.forEach((t, i) => {
-      p.set(t.x, t.y, t.z);
-      up.set(0, t.r, 0);
-      q.setFromEuler(up);
-      s.set(t.s, t.s, t.s);
-      m.compose(p, q, s);
-      mesh.setMatrixAt(i, m);
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.frustumCulled = false;
-    return mesh;
-  }, [treeGeo, treeMat, trees]);
-
-  const rockMesh = useMemo(() => {
-    const mesh = new THREE.InstancedMesh(rockGeo, rockMat, rocks.length);
-    const m = new THREE.Matrix4();
-    const p = new THREE.Vector3();
-    const q = new THREE.Quaternion();
-    const s = new THREE.Vector3();
-    const e = new THREE.Euler();
-    rocks.forEach((r, i) => {
-      p.set(r.x, r.y, r.z);
-      e.set(r.r * 0.3, r.r, r.r * 0.15);
+  const treeMesh = useMemo(
+    () => placeInstances(treeGeo, treeMat, trees, (item, p, q, s, e) => {
+      p.set(item.x, item.y, item.z);
+      e.set(0, item.r, 0);
       q.setFromEuler(e);
-      s.set(r.s, r.s * 0.7, r.s);
-      m.compose(p, q, s);
-      mesh.setMatrixAt(i, m);
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.frustumCulled = false;
-    return mesh;
-  }, [rockGeo, rockMat, rocks]);
+      s.set(item.s, item.s, item.s);
+    }),
+    [treeGeo, treeMat, trees],
+  );
 
-  useFrame(() => {
-    treeMat.wireframe = wireframe;
-    rockMat.wireframe = wireframe;
-  });
+  const rockMesh = useMemo(
+    () => placeInstances(rockGeo, rockMat, rocks, (item, p, q, s, e) => {
+      p.set(item.x, item.y, item.z);
+      e.set(item.r * 0.3, item.r, item.r * 0.15);
+      q.setFromEuler(e);
+      s.set(item.s, item.s * 0.7, item.s);
+    }),
+    [rockGeo, rockMat, rocks],
+  );
+
+  const grassMesh = useMemo(() => {
+    const mesh = placeInstances(grassGeo, grassMat, grass, (item, p, q, s, e) => {
+      p.set(item.x, item.y, item.z);
+      e.set(0, item.r, 0);
+      q.setFromEuler(e);
+      s.set(item.s, item.s * (0.85 + (item.r % 0.4)), item.s);
+    });
+    const colors = new Float32Array(grass.length * 3);
+    const tint = new THREE.Color();
+    grass.forEach((item, i) => {
+      tint.set("#6f8f4a");
+      tint.offsetHSL((i % 7) * 0.004, 0.04, ((i % 5) - 2) * 0.035);
+      colors[i * 3] = tint.r;
+      colors[i * 3 + 1] = tint.g;
+      colors[i * 3 + 2] = tint.b;
+    });
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(colors, 3);
+    return mesh;
+  }, [grass, grassGeo, grassMat]);
 
   useEffect(() => {
     return () => {
       treeGeo.dispose();
       rockGeo.dispose();
+      grassGeo.dispose();
       treeMat.dispose();
       rockMat.dispose();
+      grassMat.dispose();
       treeMesh.dispose();
       rockMesh.dispose();
+      grassMesh.dispose();
     };
-  }, [treeGeo, rockGeo, treeMat, rockMat, treeMesh, rockMesh]);
+  }, [treeGeo, rockGeo, grassGeo, treeMat, rockMat, grassMat, treeMesh, rockMesh, grassMesh]);
 
   return (
     <>
       <primitive object={treeMesh} />
       <primitive object={rockMesh} />
+      <primitive object={grassMesh} />
     </>
   );
+}
+
+type DecorItem = { x: number; y: number; z: number; s: number; r: number };
+
+function placeInstances(
+  geo: THREE.BufferGeometry,
+  mat: THREE.Material,
+  items: DecorItem[],
+  pose: (
+    item: DecorItem,
+    p: THREE.Vector3,
+    q: THREE.Quaternion,
+    s: THREE.Vector3,
+    e: THREE.Euler,
+  ) => void,
+): THREE.InstancedMesh {
+  const mesh = new THREE.InstancedMesh(geo, mat, items.length);
+  const m = new THREE.Matrix4();
+  const p = new THREE.Vector3();
+  const q = new THREE.Quaternion();
+  const s = new THREE.Vector3();
+  const e = new THREE.Euler();
+  items.forEach((item, i) => {
+    pose(item, p, q, s, e);
+    m.compose(p, q, s);
+    mesh.setMatrixAt(i, m);
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.frustumCulled = false;
+  return mesh;
 }
 
 function mergeSimple(a: THREE.BufferGeometry, b: THREE.BufferGeometry): THREE.BufferGeometry {
